@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.2a3](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/tree/0.5.2a3) (2026-12-05)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/compare/0.5.2a2...0.5.2a3)
+
+**Merged pull requests:**
+
+- test: let the e2e \_emit helper set a distinct context skill\_id [\#18](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/pull/18) ([JarbasAl](https://github.com/JarbasAl))
+
 ## [0.5.2a2](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/tree/0.5.2a2) (2026-09-18)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/compare/0.5.2a1...0.5.2a2)

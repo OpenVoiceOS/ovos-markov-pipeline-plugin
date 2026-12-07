@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.3a1](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/tree/0.5.3a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/compare/0.5.2a3...0.5.3a1)
+
+**Merged pull requests:**
+
+- fix: no upper bound on our own packages [\#19](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/pull/19) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.5.2a3](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/tree/0.5.2a3) (2026-12-05)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/compare/0.5.2a2...0.5.2a3)

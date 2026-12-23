@@ -62,16 +62,32 @@ again. Both messages have the same fields:
 }
 ```
 
-- `skill_id` and `intent_name` are required. They are the names that the skill registers. `ovos-core` lists them in its reply to `ovos.intent.list`.
+- `skill_id` and `intent_name` are required. Copy both from the `intents` list in `ovos.intent.list.response`, the reply of `ovos-core` to `ovos.intent.list`. There, `intent_name` has no `.intent` suffix and no `skill_id:` prefix: write `set_timer`, not `set_timer.intent` or `timer.skill:set_timer`.
+- The plugin gives no error for a name that it does not know. Compare the name with that list before you send the message.
 - Both messages act on all languages of the intent. The plugin ignores `lang`.
 - `session_id` is the session of the device, such as a satellite. It sets the scope:
 
 | Session in the message | `ovos.intent.disable` | `ovos.intent.enable` |
 |---|---|---|
 | A named session, such as `kitchen-satellite` | Turns the intent off for that session only | Cancels a disable from that session only |
-| `default`, or no `context` | Turns the intent off for all sessions | Cancels a disable from `default` only |
+| `default`, or no session | Turns the intent off for all sessions | Cancels a disable from `default` only |
 
-The plugin sends no reply. The intent stays off when the skill registers it again. The state ends when the intent is removed or when the plugin restarts. After a restart, send the disable again when the skill is loaded.
+A skill made with `ovos-workshop` can stop its answers in more sessions than the table shows. See [the limit](#limit-for-skills-made-with-ovos-workshop).
+
+To turn the intent on again, send the enable with the same `session_id` as the disable. An enable from `default` does not cancel a disable from `kitchen-satellite`.
+
+The plugin sends no reply. The intent stays off when the skill sends its registration again. The state ends when the intent is removed or when the plugin restarts, for example with OVOS. A skill reload removes the intents of the skill first, so it turns the intent on again. After a reload or a restart, send the disable again when `ovos.intent.list` shows the intent.
+
+#### Limit for skills made with `ovos-workshop`
+
+With the default bus settings, a disable from one session also stops the answer of the skill in all other sessions. The other sessions still match the intent, as the table shows, but no code of the skill runs. The same happens, in all sessions, to an intent with the same name in another `ovos-workshop` skill.
+
+The cause is outside this plugin. The bus client also sends the disable under its old name, `mycroft.skill.disable_intent`, without the `skill_id`. Each `ovos-workshop` skill that has an intent of that name then removes its handler, the function that answers. An enable for that intent name from any session brings the handlers back.
+
+There are two remedies:
+
+- After a disable from a named session, send an enable for the same intent from `default`. The handlers come back, and the intent stays off in the named session. This enable also cancels an earlier disable from `default`. If the intent must stay off for all sessions, do not send it.
+- Set the environment variable `OVOS_BUS_EMIT_LEGACY=false` in each OVOS process and in the tool that sends the disable. The bus clients then stop the copies under all old names, not only this one. First check that no component still listens on an old name.
 
 ### Messages emitted
 

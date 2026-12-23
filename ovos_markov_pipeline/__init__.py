@@ -24,7 +24,7 @@ from ovos_plugin_manager.templates.pipeline import (
     IntentHandlerMatch,
 )
 from ovos_spec_tools import SpecMessage
-from ovos_spec_tools.message import DEFAULT_SESSION_ID
+from ovos_spec_tools.session import DEFAULT_SESSION_ID, resolve_session_id
 from ovos_utils.fakebus import FakeBus
 
 from ovos_markov_pipeline._bracket_expansion import expand_template
@@ -682,7 +682,7 @@ class MarkovPipeline(ConfidenceMatcherPipeline):
         name = self._spec_label(message, "intent_name")
         if name is None:
             return
-        session_id = SessionManager.get(message).session_id
+        session_id = resolve_session_id(message.context.get("session") or {})
         if session_id == DEFAULT_SESSION_ID:
             self.disabled_intents.discard(name)
         else:
@@ -693,7 +693,7 @@ class MarkovPipeline(ConfidenceMatcherPipeline):
         name = self._spec_label(message, "intent_name")
         if name is None:
             return
-        session_id = SessionManager.get(message).session_id
+        session_id = resolve_session_id(message.context.get("session") or {})
         if session_id == DEFAULT_SESSION_ID:
             self.disabled_intents.add(name)
         else:

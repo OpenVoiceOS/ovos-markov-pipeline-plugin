@@ -32,6 +32,12 @@ def register(bus):
         "samples": [UTTERANCE, "start a timer", "set a countdown timer"]}))
 
 
+def register_legacy(bus):
+    bus.emit(Message("padatious:register_intent", {
+        "name": INTENT, "skill_id": "timer.skill", "lang": "en-US",
+        "samples": [UTTERANCE, "start a timer", "set a countdown timer"]}))
+
+
 def in_session(session_id):
     return {"session": Session(session_id).serialize()}
 
@@ -80,8 +86,11 @@ def test_disable_in_the_default_session_is_device_wide(pipeline):
     assert matches(pipeline, "session-one")
 
 
-def test_disable_without_a_session_is_device_wide(pipeline):
-    pipeline.bus.emit(Message(SpecMessage.INTENT_DISABLE.value, TARGET))
+@pytest.mark.parametrize("context", [
+    {}, {"session": None}, {"session": {}}, {"session": {"session_id": None}},
+])
+def test_disable_without_a_session_id_is_device_wide(pipeline, context):
+    pipeline.bus.emit(Message(SpecMessage.INTENT_DISABLE.value, TARGET, context))
     assert not matches(pipeline, "default")
     assert not matches(pipeline, "session-one")
 
@@ -92,20 +101,30 @@ def test_enable_re_arms_the_session(pipeline):
     assert matches(pipeline, "session-one")
 
 
-def test_re_registration_keeps_the_disable(pipeline):
+def test_enable_in_the_default_session_leaves_the_named_session(pipeline):
     toggle(pipeline, SpecMessage.INTENT_DISABLE, "session-one")
-    register(pipeline.bus)
+    toggle(pipeline, SpecMessage.INTENT_ENABLE, "default")
     assert not matches(pipeline, "session-one")
 
 
-@pytest.mark.parametrize("topic,data", [
-    (SpecMessage.INTENT_DEREGISTER.value, TARGET),
-    (SpecMessage.SKILL_DEREGISTER.value, {"skill_id": "timer.skill"}),
-    ("detach_intent", {"intent_name": INTENT}),
-    ("detach_skill", {"skill_id": "timer.skill"}),
-])
-def test_deregistration_resets_the_disable(pipeline, topic, data):
+@pytest.mark.parametrize("register_again", [register, register_legacy])
+def test_re_registration_keeps_the_disable(pipeline, register_again):
     toggle(pipeline, SpecMessage.INTENT_DISABLE, "session-one")
-    pipeline.bus.emit(Message(topic, data))
+    register_again(pipeline.bus)
+    assert not matches(pipeline, "session-one")
+
+
+# The bus sends a deregistration on the OVOS-INTENT-4 topic and on the legacy
+# topic. A direct call tests one handler at a time.
+@pytest.mark.parametrize("session_id", ["session-one", "default"])
+@pytest.mark.parametrize("handler,data", [
+    ("handle_deregister_intent_spec", TARGET),
+    ("handle_deregister_skill_spec", {"skill_id": "timer.skill"}),
+    ("handle_detach_intent", {"intent_name": INTENT}),
+    ("handle_detach_skill", {"skill_id": "timer.skill"}),
+])
+def test_deregistration_resets_the_disable(pipeline, handler, data, session_id):
+    toggle(pipeline, SpecMessage.INTENT_DISABLE, session_id)
+    getattr(pipeline, handler)(Message("deregister", data))
     register(pipeline.bus)
     assert matches(pipeline, "session-one")

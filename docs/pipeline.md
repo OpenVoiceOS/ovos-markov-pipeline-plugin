@@ -40,8 +40,8 @@ messages.
 | `padatious:register_intent`            | Register an intent and its training samples.                |
 | `detach_intent`                        | Remove a single intent by `intent_name`.                    |
 | `detach_skill`                         | Remove every intent registered by a `skill_id`.             |
-| `ovos.intent.disable`                  | Stop matching an intent for the session of the message.     |
-| `ovos.intent.enable`                   | Match the intent again for the session of the message.      |
+| `ovos.intent.disable`                  | Turn one intent off. The session sets the scope.            |
+| `ovos.intent.enable`                   | Turn the intent on again. The session sets the scope.       |
 | `mycroft.skills.train`                 | Train all engines that have pending samples.                |
 | `intent.service.markov.manifest.get`   | Request the list of registered intents.                     |
 
@@ -52,7 +52,7 @@ message `data` carries `name`, `samples` (a list of strings) or `file_name`,
 `name` is rejected. One missing `skill_id` is attributed to `anonymous_skill`.
 
 `ovos.intent.disable` turns one intent off, and `ovos.intent.enable` turns it on
-again. The `data` names the intent, and the session in `context` sets the scope:
+again. Both messages have the same fields:
 
 ```json
 {
@@ -62,14 +62,16 @@ again. The `data` names the intent, and the session in `context` sets the scope:
 }
 ```
 
-| Session in the message                       | Effect of a disable                    |
-| -------------------------------------------- | -------------------------------------- |
-| A named session, such as `kitchen-satellite` | The intent stops for that session only |
-| `default`, or no session                     | The intent stops for all sessions      |
+- `skill_id` and `intent_name` are required. They are the names that the skill registers. `ovos-core` lists them in its reply to `ovos.intent.list`.
+- Both messages act on all languages of the intent. The plugin ignores `lang`.
+- `session_id` is the session of the device, such as a satellite. It sets the scope:
 
-An enable removes only a disable from the same session. The disabled state stays
-when the skill registers the intent again. It ends when the intent is removed or
-when the plugin restarts.
+| Session in the message | `ovos.intent.disable` | `ovos.intent.enable` |
+|---|---|---|
+| A named session, such as `kitchen-satellite` | Turns the intent off for that session only | Cancels a disable from that session only |
+| `default`, or no `context` | Turns the intent off for all sessions | Cancels a disable from `default` only |
+
+The plugin sends no reply. The intent stays off when the skill registers it again. The state ends when the intent is removed or when the plugin restarts. After a restart, send the disable again when the skill is loaded.
 
 ### Messages emitted
 

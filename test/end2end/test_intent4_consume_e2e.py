@@ -22,6 +22,7 @@ ovoscope = pytest.importorskip(
 
 from ovoscope import E2EPipelineHarness  # noqa: E402
 from ovos_bus_client.message import Message  # noqa: E402
+from ovos_bus_client.session import Session  # noqa: E402
 from ovos_spec_tools import SpecMessage  # noqa: E402
 
 from ovos_markov_pipeline import MarkovPipeline  # noqa: E402
@@ -179,6 +180,50 @@ class TestSpecDisableEnable(_Intent4MarkovHarness):
         self._emit(INTENT_ENABLE, "hello")
         msg = self._capture_match("hello", "hello")
         self.assertIsNotNone(msg, "intent should match again after enable")
+
+
+class TestSatelliteDisable(_Intent4MarkovHarness):
+    """§8.5: a disable from one satellite leaves the other satellites alone."""
+
+    def _satellite(self, topic, data, device, session_id):
+        return Message(topic, data, {
+            "source": device, "destination": "skills",
+            "session": Session(session_id, lang="en-US").serialize()})
+
+    def _toggle(self, topic, device, session_id):
+        self.bus.emit(self._satellite(
+            topic, {"skill_id": self.SKILL_ID, "intent_name": "hello"},
+            device, session_id))
+
+    def _assert_outcome(self, expected, device, session_id):
+        """Say "hello" as a satellite and check the first outcome."""
+        msg = ovoscope.wait_for_match(
+            self.bus, [f"{self.SKILL_ID}:hello", "complete_intent_failure"],
+            timeout=10.0, emit=self._satellite(
+                SpecMessage.UTTERANCE.value,
+                {"utterances": ["hello"], "lang": "en-US"},
+                device, session_id))
+        self.assertIsNotNone(msg, "the utterance had no outcome")
+        self.assertEqual(msg.msg_type, expected)
+        self.assertEqual(msg.context["session"]["session_id"], session_id)
+        self.assertIn(device, (msg.context.get("source"),
+                               msg.context.get("destination")))
+
+    def test_disable_and_enable_act_on_the_satellite_that_sent_them(self):
+        match, no_match = f"{self.SKILL_ID}:hello", "complete_intent_failure"
+        self._register_template("hello", _HELLO)
+        self._assert_outcome(match, "sat-1", "session-one")
+        self._assert_outcome(match, "sat-2", "session-two")
+
+        self._toggle(INTENT_DISABLE, "sat-1", "session-one")
+        self._assert_outcome(no_match, "sat-1", "session-one")
+        self._assert_outcome(match, "sat-2", "session-two")
+
+        self._toggle(INTENT_ENABLE, "sat-2", "session-two")
+        self._assert_outcome(no_match, "sat-1", "session-one")
+
+        self._toggle(INTENT_ENABLE, "sat-1", "session-one")
+        self._assert_outcome(match, "sat-1", "session-one")
 
 
 class TestNegativeKeywordTopic(_Intent4MarkovHarness):

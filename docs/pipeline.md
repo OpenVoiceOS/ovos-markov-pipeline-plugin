@@ -40,6 +40,8 @@ messages.
 | `padatious:register_intent`            | Register an intent and its training samples.                |
 | `detach_intent`                        | Remove a single intent by `intent_name`.                    |
 | `detach_skill`                         | Remove every intent registered by a `skill_id`.             |
+| `ovos.intent.disable`                  | Stop matching an intent for the session of the message.     |
+| `ovos.intent.enable`                   | Match the intent again for the session of the message.      |
 | `mycroft.skills.train`                 | Train all engines that have pending samples.                |
 | `intent.service.markov.manifest.get`   | Request the list of registered intents.                     |
 
@@ -48,6 +50,26 @@ code: any skill that registers a padatious-style intent is matchable. The
 message `data` carries `name`, `samples` (a list of strings) or `file_name`,
 `lang`, and `skill_id` (also accepted from `context`). A registration missing
 `name` is rejected. One missing `skill_id` is attributed to `anonymous_skill`.
+
+`ovos.intent.disable` turns one intent off, and `ovos.intent.enable` turns it on
+again. The `data` names the intent, and the session in `context` sets the scope:
+
+```json
+{
+  "type": "ovos.intent.disable",
+  "data": {"skill_id": "timer.skill", "intent_name": "set_timer"},
+  "context": {"session": {"session_id": "kitchen-satellite"}}
+}
+```
+
+| Session in the message                       | Effect of a disable                    |
+| -------------------------------------------- | -------------------------------------- |
+| A named session, such as `kitchen-satellite` | The intent stops for that session only |
+| `default`, or no session                     | The intent stops for all sessions      |
+
+An enable removes only a disable from the same session. The disabled state stays
+when the skill registers the intent again. It ends when the intent is removed or
+when the plugin restarts.
 
 ### Messages emitted
 
@@ -71,7 +93,8 @@ All three delegate to a common scorer with the tier's threshold. The scorer:
 1. resolves the closest registered language to `lang`,
 2. skips utterances longer than `max_words`,
 3. scores each utterance with `MarkovIntentEngine.calc_intents`, honouring the
-   session's `blacklisted_intents` and `blacklisted_skills`,
+   session's `blacklisted_intents` and `blacklisted_skills`, and drops the
+   intents that are disabled for the session,
 4. returns an `IntentHandlerMatch` when the best confidence exceeds the
    threshold, otherwise `None`.
 

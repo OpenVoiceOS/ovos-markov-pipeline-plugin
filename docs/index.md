@@ -59,7 +59,7 @@ See [Domain pipeline](domain_engine.md) for the domain-grouped variant.
 
 ## Requirements
 
-- Python 3.10+
+- Python 3.11+
 - [`markovonnx`](https://pypi.org/project/markovonnx/): Markov chain models
 - `ovos-plugin-manager`, `ovos-bus-client`, `ovos-config`, `ovos-utils`
 - `snowballstemmer` (optional, for stemming): install the `stem` extra

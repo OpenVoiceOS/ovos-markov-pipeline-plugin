@@ -12,7 +12,7 @@ import re
 import string
 from collections import defaultdict
 from threading import Event, RLock
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Set, Tuple, Union
 
 from markovonnx import MarkovChain, Vocabulary, char_tokenize, word_tokenize
 from ovos_bus_client.client import MessageBusClient
@@ -24,6 +24,7 @@ from ovos_plugin_manager.templates.pipeline import (
     IntentHandlerMatch,
 )
 from ovos_spec_tools import SpecMessage
+from ovos_spec_tools.message import DEFAULT_SESSION_ID
 from ovos_utils.fakebus import FakeBus
 
 from ovos_markov_pipeline._bracket_expansion import expand_template
@@ -472,8 +473,12 @@ class MarkovPipeline(ConfidenceMatcherPipeline):
         self.registered_intents: List[str] = []
         self._skill2intent: Dict[str, List[str]] = defaultdict(list)
         # INTENT-4 §8.5 — intents disabled without losing their definition;
-        # excluded from match candidacy until re-enabled.
+        # excluded from match candidacy until re-enabled. A disable under the
+        # default session is device-wide, because every session inherits the
+        # default registrations (§11.2).
         self.disabled_intents: set = set()
+        # (session_id, intent) disabled under a named session, for it only
+        self._session_disabled_intents: Set[Tuple[str, str]] = set()
         self.max_words = self.config.get("max_words", 50)
 
         # legacy (padatious-compatible) registration surface
@@ -567,7 +572,7 @@ class MarkovPipeline(ConfidenceMatcherPipeline):
         intent_name = message.data.get("intent_name")
         if intent_name and intent_name in self.registered_intents:
             self.registered_intents.remove(intent_name)
-            self.disabled_intents.discard(intent_name)
+            self._reset_disabled(intent_name)
             for engine in self.engines.values():
                 self._remove_intent(engine, intent_name)
 
@@ -588,7 +593,7 @@ class MarkovPipeline(ConfidenceMatcherPipeline):
         for intent_name in intent_names:
             if intent_name in self.registered_intents:
                 self.registered_intents.remove(intent_name)
-            self.disabled_intents.discard(intent_name)
+            self._reset_disabled(intent_name)
         for engine in self.engines.values():
             self._remove_skill(engine, skill_id, intent_names)
 
@@ -653,7 +658,7 @@ class MarkovPipeline(ConfidenceMatcherPipeline):
             self.registered_intents.remove(name)
             for engine in self.engines.values():
                 self._remove_intent(engine, name)
-        self.disabled_intents.discard(name)
+        self._reset_disabled(name)
 
     def handle_deregister_skill_spec(self, message: Message) -> None:
         """Consume ``ovos.skill.deregister`` (INTENT-4 §8.4).
@@ -670,16 +675,35 @@ class MarkovPipeline(ConfidenceMatcherPipeline):
         self._forget_skill(skill_id)
 
     def handle_enable_intent_spec(self, message: Message) -> None:
-        """Consume ``ovos.intent.enable`` (INTENT-4 §8.5)."""
+        """Consume ``ovos.intent.enable`` (INTENT-4 §8.5).
+
+        Re-arms only what a disable on the same session suppressed.
+        """
         name = self._spec_label(message, "intent_name")
-        if name is not None:
+        if name is None:
+            return
+        session_id = SessionManager.get(message).session_id
+        if session_id == DEFAULT_SESSION_ID:
             self.disabled_intents.discard(name)
+        else:
+            self._session_disabled_intents.discard((session_id, name))
 
     def handle_disable_intent_spec(self, message: Message) -> None:
         """Consume ``ovos.intent.disable`` (INTENT-4 §8.5)."""
         name = self._spec_label(message, "intent_name")
-        if name is not None:
+        if name is None:
+            return
+        session_id = SessionManager.get(message).session_id
+        if session_id == DEFAULT_SESSION_ID:
             self.disabled_intents.add(name)
+        else:
+            self._session_disabled_intents.add((session_id, name))
+
+    def _reset_disabled(self, name: str) -> None:
+        """Forget every session's disable of an intent that is deregistered."""
+        self.disabled_intents.discard(name)
+        self._session_disabled_intents.difference_update(
+            [d for d in self._session_disabled_intents.copy() if d[1] == name])
 
     # ------------------------------------------------------------------
     # Engine-shape hooks — overridden by DomainMarkovPipeline
@@ -769,7 +793,11 @@ class MarkovPipeline(ConfidenceMatcherPipeline):
                 blacklisted_skills=sess.blacklisted_skills,
             )
             # INTENT-4 §8.5 — disabled intents are excluded from candidacy
-            scores = [s for s in scores if s[0] not in self.disabled_intents]
+            scores = [
+                s for s in scores
+                if s[0] not in self.disabled_intents
+                and (sess.session_id, s[0]) not in self._session_disabled_intents
+            ]
             if scores and scores[0][1] > best_conf:
                 best_intent, best_conf = scores[0]
 

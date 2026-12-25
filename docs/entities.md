@@ -9,7 +9,8 @@ see: pipeline.md
 -->
 
 `SlotExtractor` finds slot values in a list of words, for use in your own code. The pipeline
-does not call it, and a pipeline match holds no slot values.
+does not call it and extracts no slot values. See
+[Match rules](pipeline.md#match-rules).
 
 The class trains one Hidden Markov Model for each intent from tagged sentences. The tags use
 the BIO format: `B-<slot>` starts a value, `I-<slot>` continues it, and `O` marks all other

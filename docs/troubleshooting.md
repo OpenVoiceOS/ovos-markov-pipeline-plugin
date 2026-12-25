@@ -45,7 +45,7 @@ intents in a language that has no engine, and those intents never match.
 | What you see | Cause |
 |---|---|
 | An intent is disabled for all satellites and sessions. | [Issue #20](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/issues/20) |
-| A skill gets no slot value. | The plugin extracts no slot values. |
+| A skill gets no slot value. | The plugin extracts no slot values. An intent transformer such as `ovos-keyword-template-matcher` must add them, and it is absent or found no value. |
 | Stemming has no effect. | The `stem` extra is absent, or the language has no stemmer. |
 | The log says `Confidence thresholds not ordered`. | `conf_low <= conf_med <= conf_high` is false. |
 

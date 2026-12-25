@@ -44,7 +44,9 @@ A match holds these values:
 | `utterance` | The first utterance that step 2 keeps, also when a different one got the best score. |
 | `match_data` | `utterance` and `confidence`. |
 
-The plugin extracts no slot values. A skill that reads a slot from `message.data` finds none.
+The plugin extracts no slot values. In OVOS, an intent transformer such as
+`ovos-keyword-template-matcher` can add them to `message.data` after the match. Without such a
+transformer, a skill gets no slot value from the utterance.
 
 ## Training
 

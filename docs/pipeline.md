@@ -48,6 +48,10 @@ The plugin extracts no slot values. In OVOS, an intent transformer such as
 `ovos-keyword-template-matcher` can add them to `message.data` after the match. Without such a
 transformer, a skill gets no slot value from the utterance.
 
+A transformer does not help an intent that declares `required_slots`. `ovos-core` checks these
+slots before the transformers run, and it ignores the match when a required slot has no value.
+Only a value from the session context can then fill the slot.
+
 ## Training
 
 The plugin trains when it gets `mycroft.skills.train`. `ovos-core` sends that message after it

@@ -120,6 +120,8 @@ training also prints one line for each chain.
 
 - A match from the plugin holds the utterance and the confidence, with no slot values. In OVOS,
   an intent transformer such as `ovos-keyword-template-matcher` can add them after the match.
+- A transformer does not help an intent that declares `required_slots`. `ovos-core` ignores the
+  match unless the session context fills each required slot.
 - With `char_fallback: false`, an utterance needs more than `order` words for a score that
   depends on the words.
 - Confidence compares the registered intents with each other. With one intent, each utterance

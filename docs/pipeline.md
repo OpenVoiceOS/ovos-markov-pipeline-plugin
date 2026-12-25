@@ -50,8 +50,8 @@ The plugin extracts no slot values. A skill that reads a slot from `message.data
 
 The plugin trains when it gets `mycroft.skills.train`. `ovos-core` sends that message after it
 loads skills. After the first training, each registration trains the engine again. With
-`instant_train: true`, each registration trains from the start. A match request does not start
-a training.
+`instant_train: true`, each registration trains from the start. With `online_learning: true`, a
+match above `conf_high` also trains. Otherwise a match request does not start a training.
 
 The removal of an intent marks each engine as not trained. The plugin then matches nothing
 until the next registration or `mycroft.skills.train` message.
@@ -90,7 +90,7 @@ is refused. So the two registration paths can store one intent under two names
 
 | Message | When |
 |---|---|
-| `mycroft.skills.trained` | After a `mycroft.skills.train` message or a training. |
+| `mycroft.skills.trained` | After a `mycroft.skills.train` message, or after a registration that trains. The training of `online_learning` sends no message. |
 | `intent.service.markov.manifest` | As the reply to `intent.service.markov.manifest.get`. |
 
 The reply holds the list in `intents`. The list can hold one name more than one time.

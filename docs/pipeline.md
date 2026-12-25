@@ -1,103 +1,105 @@
-# Pipeline integration
+# Pipeline and bus messages
 
-This page covers how `MarkovPipeline` plugs into OVOS: the OPM entry point, the
-bus protocol it speaks, and the matching API.
+<!-- agent-hint
+covers: entry points, stage IDs, match rules, training, intent removal and bus messages
+source: ovos_markov_pipeline/__init__.py, pyproject.toml
+generated: no
+verify: python3 docs/check_examples.py
+see: domain_engine.md, concepts.md
+-->
 
-## OPM entry point
+This page tells a developer what the plugin reads from the bus, when it trains and what a match
+holds.
 
-The plugin is registered as an `opm.pipeline` entry point:
+## Entry points
 
-```toml
-[project.entry-points."opm.pipeline"]
-ovos-markov-pipeline-plugin = "ovos_markov_pipeline:MarkovPipeline"
-```
+The package registers two `opm.pipeline` entry points.
 
-`MarkovPipeline` subclasses `ConfidenceMatcherPipeline`, so OVOS exposes it at
-three confidence tiers: `ovos-markov-pipeline-plugin-high`, `-medium` and
-`-low`: which are the names placed in the `intents.pipeline` list.
+| Entry point | Class | Config key |
+|---|---|---|
+| `ovos-markov-pipeline-plugin` | `MarkovPipeline` | `intents.ovos-markov-pipeline-plugin` |
+| `ovos-markov-domain-pipeline-plugin` | `DomainMarkovPipeline` | `intents.ovos-markov-domain-pipeline-plugin` |
 
-## Construction
+Both classes are confidence matchers. OVOS makes three stages from each entry point, with the
+suffixes `-high`, `-medium` and `-low`. Put the stage IDs in `intents.pipeline`.
 
-```python
-MarkovPipeline(bus=None, config=None)
-```
+## Match rules
 
-- `bus`: an `ovos-bus-client` `MessageBusClient` or a `FakeBus`. OVOS supplies
-  the real bus. Tests can pass a `FakeBus`.
-- `config`: the plugin config dict. When omitted it is read from
-  `Configuration()["intents"]["ovos-markov-pipeline-plugin"]`.
+For each stage, the plugin does these steps:
 
-On construction the plugin builds one `MarkovIntentEngine` per configured
-language (the core `lang` plus any `secondary_langs`) and subscribes to its bus
-messages.
+1. It selects the engine for the language of the utterance. Without an engine, or without a
+   training, there is no match.
+2. It skips each utterance with more than `max_words` words.
+3. It scores each utterance. It leaves out the intents and skills that the session blacklists.
+4. It leaves out the disabled intents. A disabled intent still takes its share of the
+   confidence.
+5. It accepts the best intent when the confidence is above the threshold of the stage.
 
-## Bus protocol
+A match holds these values:
 
-### Messages consumed
+| Field | Value |
+|---|---|
+| `match_type` | The intent name. |
+| `skill_id` | The part of the intent name before the first `:`, or the full name. |
+| `utterance` | The first utterance that step 2 keeps, also when a different one got the best score. |
+| `match_data` | `utterance` and `confidence`. |
 
-| Message type                          | Effect                                                      |
-| -------------------------------------- | ----------------------------------------------------------- |
-| `padatious:register_intent`            | Register an intent and its training samples.                |
-| `detach_intent`                        | Remove a single intent by `intent_name`.                    |
-| `detach_skill`                         | Remove every intent registered by a `skill_id`.             |
-| `mycroft.skills.train`                 | Train all engines that have pending samples.                |
-| `intent.service.markov.manifest.get`   | Request the list of registered intents.                     |
+The plugin extracts no slot values. In OVOS, an intent transformer such as
+`ovos-keyword-template-matcher` can add them to `message.data` after the match. Without such a
+transformer, a skill gets no slot value from the utterance.
 
-`padatious:register_intent` is reused so that skills need no Markov-specific
-code: any skill that registers a padatious-style intent is matchable. The
-message `data` carries `name`, `samples` (a list of strings) or `file_name`,
-`lang`, and `skill_id` (also accepted from `context`). A registration missing
-`name` is rejected. One missing `skill_id` is attributed to `anonymous_skill`.
+A transformer does not help an intent that declares `required_slots`. `ovos-core` checks these
+slots before the transformers run, and it ignores the match when a required slot has no value.
+Only a value from the session context can then fill the slot.
 
-### Messages emitted
+## Training
 
-| Message type                       | When                                          |
-| ----------------------------------- | ---------------------------------------------- |
-| `mycroft.skills.trained`            | After a training pass completes.               |
-| `intent.service.markov.manifest`    | Reply to `intent.service.markov.manifest.get`. |
+The plugin trains when it gets `mycroft.skills.train`. `ovos-core` sends that message after it
+loads skills. After the first training, each registration trains the engine again. With
+`instant_train: true`, each registration trains from the start. With `online_learning: true`, a
+match above `conf_high` also trains. Otherwise a match request does not start a training.
 
-## Matching API
+The removal of an intent marks each engine as not trained. The plugin then matches nothing
+until the next registration or `mycroft.skills.train` message.
 
-`ConfidenceMatcherPipeline` calls one method per tier:
+## Messages that the plugin reads
 
-```python
-match_high(utterances, lang, message)   -> IntentHandlerMatch | None
-match_medium(utterances, lang, message) -> IntentHandlerMatch | None
-match_low(utterances, lang, message)    -> IntentHandlerMatch | None
-```
+| Message | Effect |
+|---|---|
+| `padatious:register_intent` | Registers an intent from `samples` or `file_name`. |
+| `ovos.intent.register.template` | Registers an intent from `samples`. |
+| `detach_intent` | Removes one intent by `intent_name`. |
+| `ovos.intent.deregister` | Removes one intent of a skill. |
+| `detach_skill` | Removes all intents of a `skill_id`. |
+| `ovos.skill.deregister` | Removes all intents of a `skill_id`. |
+| `ovos.intent.enable` | Enables a disabled intent. |
+| `ovos.intent.disable` | Disables an intent and keeps its samples. |
+| `mycroft.skills.train` | Trains the engines that have changes. |
+| `intent.service.markov.manifest.get` | Asks for the list of registered intents. |
 
-All three delegate to a common scorer with the tier's threshold. The scorer:
+The plugin does not read keyword registrations or entity registrations. It ignores the
+blacklist and the required keywords of a registration.
 
-1. resolves the closest registered language to `lang`,
-2. skips utterances longer than `max_words`,
-3. scores each utterance with `MarkovIntentEngine.calc_intents`, honouring the
-   session's `blacklisted_intents` and `blacklisted_skills`,
-4. returns an `IntentHandlerMatch` when the best confidence exceeds the
-   threshold, otherwise `None`.
+The `padatious:register_intent` message uses `name` as sent. It takes `skill_id` from the data,
+then from the context, and else uses `anonymous_skill`. A registration without `name` is
+refused.
 
-The returned `IntentHandlerMatch` carries `match_type` (the intent name),
-`skill_id`, the matched `utterance`, and `match_data` with the `confidence`.
+The `ovos.*` messages take `skill_id` from the data only. The intent name becomes
+`skill_id:intent_name`. A message without `skill_id` or, for one intent, without `intent_name`
+is refused. So the two registration paths can store one intent under two names
+([issue #17](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/issues/17)).
 
-## Training lifecycle
+`ovos.intent.disable` acts on all sessions
+([issue #20](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/issues/20)).
 
-An `RLock` and a `finished_training_event` guard training, so concurrent
-`mycroft.skills.train` messages and registrations are serialized. When
-`instant_train` is `false`, registrations only mark engines dirty. The first
-match request or an explicit train message triggers the actual training pass.
+## Messages that the plugin sends
 
-## MarkovIntentEngine
+| Message | When |
+|---|---|
+| `mycroft.skills.trained` | After a `mycroft.skills.train` message, or after a registration that trains. The training of `online_learning` sends no message. |
+| `intent.service.markov.manifest` | As the reply to `intent.service.markov.manifest.get`. |
 
-`MarkovIntentEngine` is the per-language matching core and is usable
-standalone. Key methods:
-
-- `add_intent(name, samples)`: register an intent (marks the engine dirty).
-- `remove_intent(name)`: drop an intent.
-- `train()`: build the shared vocabulary and one chain per intent.
-- `calc_intents(utterance, blacklisted_intents=None, blacklisted_skills=None)`:
-  return `(intent_name, confidence)` pairs sorted by confidence.
-- `update_online(intent_name, utterance)`: append a sample and retrain.
-
-See [Quickstart](quickstart.md) for a standalone usage example.
+The reply holds the list in `intents`. The list can hold one name more than one time.
 
 ---
-[Home](index.md) · [Domain pipeline →](domain_engine.md)
+[← Configuration](configuration.md) · [Home](index.md) · [Domain pipeline →](domain_engine.md)

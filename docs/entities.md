@@ -1,76 +1,55 @@
-# Entity extraction
+# Slot extraction
 
-Once an intent is matched, a skill often needs the *slot values* inside the
-utterance: the duration in "set a timer for **five minutes**", the city in
-"weather in **Lisbon**". The `SlotExtractor` class extracts those slots with a
-Hidden Markov Model and BIO tagging.
+<!-- agent-hint
+covers: the SlotExtractor class
+source: ovos_markov_pipeline/slots.py, test/unittests/test_slots_extra.py
+generated: no
+verify: python3 docs/check_examples.py
+see: pipeline.md
+-->
 
-## BIO tagging
+`SlotExtractor` finds slot values in a list of words, for use in your own code. The pipeline
+does not call it and extracts no slot values. See
+[Match rules](pipeline.md#match-rules).
 
-BIO ("Begin, Inside, Outside") labels each token of an utterance:
-
-```text
-set  a  timer  for  five     minutes
-O    O  O      O    B-time   I-time
-```
-
-- `B-<slot>`: the first token of a slot value.
-- `I-<slot>`: a continuation token of the same slot.
-- `O`: a token that is not part of any slot.
-
-Consecutive `B-time` / `I-time` tokens are joined into the slot value
-`"five minutes"`.
-
-## How it works
-
-`SlotExtractor` trains one supervised HMM per intent. The hidden states are the
-BIO tags, and the observations are the words. Given a new tokenized utterance,
-the Viterbi algorithm finds the most likely tag sequence, which is then parsed
-back into a `{slot_name: value}` dict.
-
-## Usage
+The class trains one Hidden Markov Model for each intent from tagged sentences. The tags use
+the BIO format: `B-<slot>` starts a value, `I-<slot>` continues it, and `O` marks all other
+words.
 
 ```python
 from ovos_markov_pipeline.slots import SlotExtractor
 
 extractor = SlotExtractor()
-
 extractor.add_slot_data(
     "timer.intent",
     utterances=[
         ["set", "a", "timer", "for", "five", "minutes"],
-        ["start", "a", "ten", "minute", "timer"],
+        ["set", "a", "timer", "for", "ten", "minutes"],
+        ["set", "a", "timer", "for", "three", "minutes"],
     ],
     bio_tags=[
         ["O", "O", "O", "O", "B-time", "I-time"],
-        ["O", "O", "B-time", "I-time", "O"],
+        ["O", "O", "O", "O", "B-time", "I-time"],
+        ["O", "O", "O", "O", "B-time", "I-time"],
     ],
 )
 extractor.train()
 
 slots = extractor.extract("timer.intent", ["set", "a", "timer", "for", "ten", "minutes"])
-print(slots)  # {'time': 'ten minutes'}
+print(slots.get("time"))  # ten minutes
 ```
 
-## API
+| Method | Effect |
+|---|---|
+| `add_slot_data(intent_name, utterances, bio_tags)` | Stores the tagged sentences of an intent and replaces earlier ones. |
+| `train()` | Trains one model for each intent with data. |
+| `extract(intent_name, tokens)` | Returns a `{slot: value}` dict. |
+| `remove_intent(intent_name)` | Removes the data and the model of an intent. |
 
-| Method                                          | Purpose                                              |
-| ------------------------------------------------ | ---------------------------------------------------- |
-| `add_slot_data(intent_name, utterances, bio_tags)` | Register BIO-tagged training data for an intent.   |
-| `train()`                                        | Train one HMM per registered intent.                 |
-| `extract(intent_name, tokens)`                   | Return a `{slot: value}` dict for a tokenized input. |
-| `remove_intent(intent_name)`                     | Drop an intent's slot data and model.                |
-
-## Notes
-
-- `utterances` and `bio_tags` must be aligned: same number of sequences, and
-  each tag sequence the same length as its utterance.
-- The HMM allocates one hidden state per distinct tag plus one for unknowns.
-- `extract` returns an empty dict for an unknown intent, or when Viterbi
-  produces a tag sequence whose length does not match the input: extraction
-  never raises on malformed input.
-- Tokenize utterances the same way at training and extraction time so the
-  observation vocabulary lines up.
+- Give each word one tag.
+- Split the text in the same way for training and for extraction.
+- `extract` returns an empty dict for an intent without a model. Pass at least one word.
+- If a slot occurs two times in one sentence, the dict holds the last value.
 
 ---
-[← Domain pipeline](domain_engine.md) · [Home](index.md) · [Calibration →](calibration.md)
+[← Calibration](calibration.md) · [Home](index.md) · [Model files →](caching.md)

@@ -1,128 +1,82 @@
-# Domain Markov Pipeline & Engine
+# Domain pipeline
 
-This page documents two layers that ship together:
+<!-- agent-hint
+covers: DomainMarkovPipeline and DomainMarkovIntentEngine, the two-stage match and its limits
+source: ovos_markov_pipeline/domain_engine.py, ovos_markov_pipeline/__init__.py, test/unittests/test_domain_pipeline.py
+generated: no
+verify: python3 docs/check_examples.py
+see: pipeline.md, concepts.md
+-->
 
-* **`DomainMarkovPipeline`**: the OPM-discoverable pipeline class. Entry point: `ovos-markov-domain-pipeline-plugin`. It subclasses the flat `MarkovPipeline`. The differences are the per-language engine shape (below) and that intents are routed to a domain equal to `skill_id` at registration time.
-* **`DomainMarkovIntentEngine`**: the domain-aware variant of `MarkovIntentEngine` used internally by that pipeline.
+This page describes the variant that selects a skill first and then an intent of that skill.
+Each group of intents is a domain. The domain name is the part of the intent name before the
+first `:`. A name without `:` is its own domain.
 
-A separate entry point, rather than a `domain_engine: true` config flag on the flat pipeline, keeps the two pipelines independently selectable in `default_pipeline` ordering. It also lets each pipeline keep its own `intents.<key>` config block.
-
-## Enabling
-
-Add it to your OVOS config and place it in your pipeline order alongside (or in place of) the flat Markov pipeline:
+## Enable it
 
 ```json
 {
   "intents": {
+    "pipeline": [
+      "ovos-stop-pipeline-plugin-high",
+      "ovos-converse-pipeline-plugin",
+      "ovos-markov-domain-pipeline-plugin-high",
+      "ovos-fallback-pipeline-plugin-high",
+      "ovos-markov-domain-pipeline-plugin-medium",
+      "ovos-fallback-pipeline-plugin-medium",
+      "ovos-markov-domain-pipeline-plugin-low",
+      "ovos-fallback-pipeline-plugin-low"
+    ],
     "ovos-markov-domain-pipeline-plugin": {
-      "order": 2,
-      "kneser_ney": true,
-      "backoff": true,
-      "stem": false,
-      "char_fallback": false,
-      "conf_high": 0.50,
-      "conf_med": 0.30,
-      "conf_low": 0.15,
-      "instant_train": true
+      "kneser_ney": false
     }
   }
 }
 ```
 
-Configuration keys are read from `intents.ovos-markov-domain-pipeline-plugin`. The pipeline accepts every key the flat plugin does. The per-domain sub-engines inherit the same `order`, smoothing, stemmer, and char-fallback settings.
+The domain pipeline accepts the keys of the [flat pipeline](configuration.md), with the same
+default values. If `intents.ovos-markov-domain-pipeline-plugin` is absent or empty, it reads
+the block of `ovos-markov-pipeline-plugin`.
 
-Pipeline order entries follow the standard confidence-tier naming:
+## Two stages
 
-```text
-"ovos-markov-domain-pipeline-plugin-high",
-"ovos-markov-domain-pipeline-plugin-medium",
-"ovos-markov-domain-pipeline-plugin-low"
-```
+A router has one chain for each domain, trained on all samples of that domain. The router
+selects the domain with the best score. Then the engine of that domain scores its own intents.
+Each comparison uses one vocabulary.
 
-## Domain engine
+The router has no threshold. The confidence of a match compares only the intents of the
+selected domain. **A domain with one intent gives confidence 1.0** to each utterance that the
+router sends to it and that has at least `order` words. That value passes all three stages,
+also for an utterance that has nothing to do with the skill.
 
-`DomainMarkovIntentEngine` groups intents into *domains*, each owning its own `MarkovIntentEngine`. A top-level **router**, itself a `MarkovIntentEngine` whose "intents" are the domains, first picks the most likely domain for an utterance. That domain's sub-engine then resolves the concrete intent. This mirrors the two-stage domain-to-intent model used by the other OVOS intent plugins: `nebulento.DomainIntentContainer`, `ovos_padatious.DomainIntentContainer`, `palavreado.DomainIntentContainer`, `padacioso.DomainIntentContainer`, and `linha_fina.DomainIntentEngine`.
-
-## Why a router
-
-A `MarkovIntentEngine` builds **one shared vocabulary** from the union of its intents' samples. Perplexity, and the confidence derived from it, is only calibrated against intents trained on that same vocabulary.
-
-If every domain sub-engine scored the utterance independently and a flat global argmax picked the winner, it would compare confidences computed against **different-sized vocabularies** (each domain's own). That is not a valid ranking. A domain with a smaller vocabulary gets a systematic confidence bias.
-
-Two-stage routing keeps every comparison within a single vocabulary:
-
-1. **Routing stage**: the router scores the utterance against each domain. Every domain is one router "intent" trained on the concatenation of that domain's intent samples, so all domains share the router's (global) vocabulary and rank consistently.
-2. **Resolution stage**: only the routed domain's sub-engine runs. Its intents all share that domain's vocabulary, so their confidences rank consistently.
-
-The returned confidences therefore always come from a single sub-engine over a single vocabulary.
-
-## Architecture
-
-```text
-              utterance
-                 │
-                 ▼
-       ┌───────────────────────────────┐
-       │ domain_engine.calc_intent()   │   router: one MarkovChain
-       │   (router)                    │   per domain, shared vocab
-       └───────────────────────────────┘
-                 │
-            best domain
-                 │
-                 ▼
-       ┌───────────────────────────────┐
-       │ domains[d].calc_intents(utt)  │   resolve the intent inside
-       │   (intent matcher)            │   the routed domain
-       └───────────────────────────────┘
-                 │
-                 ▼
-         [(label, conf), …]
-```
-
-Every `padatious:register_intent` event with name `<skill_id>:<intent>` triggers `engine.register_domain_intent(skill_id, "<skill_id>:<intent>", samples)` on the per-language `DomainMarkovIntentEngine`. `train()` rebuilds the router from the current domains (so removed domains drop out) and trains every sub-engine.
-
-`detach_intent` and `detach_skill` route through the same per-domain pathway: a `detach_skill` for `<skill_id>` drops the whole `<skill_id>` domain from every language engine in one call.
-
-## Routing rules
-
-* Intent label must be of the form `<skill_id>:<intent>`. The portion before the first `:` is the domain.
-* Labels without a `:` use the whole name as the domain (a single-intent domain).
-* `detach_skill` drops the entire `<skill_id>` domain.
-* `detach_intent` drops a single label from its domain's sub-engine.
-
-## Usage
-
-The pipeline is OPM-discoverable. Instantiate it over the bus the same way as the flat plugin. For programmatic use of the engine alone:
+## From Python
 
 ```python
 from ovos_markov_pipeline import DomainMarkovIntentEngine
 
-d = DomainMarkovIntentEngine(order=2)
+engine = DomainMarkovIntentEngine(order=1, kneser_ney=False, backoff=False)
+engine.register_domain_intent("home", "home:lights_on", [
+    "turn on the lights", "lights on please", "switch on the lights"])
+engine.register_domain_intent("media", "media:play", [
+    "play some music", "put on a song", "start the music"])
+engine.train()
 
-d.register_domain_intent("media",
-                          "media:play",
-                          ["play {song}", "put on {song}"])
-d.register_domain_intent("home",
-                          "home:lights_on",
-                          ["turn on the lights", "lights on"])
-d.train()
-
-scores = d.calc_intents("turn on the lights")
-# scores → [("home:lights_on", 0.71), …]
+print(engine.calc_intent("turn on the lights"))  # ('home:lights_on', 1.0)
+print(engine.calc_intent("play some music"))     # ('media:play', 1.0)
 ```
 
-### Restricting to a single domain
+`calc_intent` and `calc_intents` accept `domain="media"` to skip the router.
 
-Pass `domain=...` to `calc_intent` / `calc_intents` to bypass the router and resolve directly inside a specific domain:
+## Other limits
 
-```python
-d.calc_intent("play africa", domain="media")
-```
-
-## See also
-
-- [Pipeline overview](pipeline.md): flat `MarkovPipeline` and its bus messages.
-- The OPM entry-point list in `pyproject.toml`: both pipelines are registered.
+- With `online_learning: true`, the first match above `conf_high` leaves the pipeline without a
+  complete training. It matches nothing until the next registration or
+  `mycroft.skills.train` message.
+- If `detach_intent` or `ovos.intent.deregister` removes the last intent of a domain, the
+  engine of that language matches nothing. It matches again after two steps. First, you register
+  an intent in that domain or remove the skill. Then a training runs.
+- `detach_skill` removes the domain whose name is the `skill_id`. An intent name without that
+  prefix stays in the engine.
 
 ---
-[← Pipeline integration](pipeline.md) · [Home](index.md) · [Entity extraction →](entities.md)
+[← Pipeline and bus messages](pipeline.md) · [Home](index.md) · [Calibration →](calibration.md)

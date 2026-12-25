@@ -1,77 +1,73 @@
 # Calibration
 
-The default confidence thresholds (`conf_high` 0.75, `conf_med` 0.55,
-`conf_low` 0.30) are reasonable starting points, but the perplexity-to-
-confidence mapping depends on your sample sizes and intent overlap. The
-`calibration` module measures classification quality and derives thresholds
-from labelled data.
+<!-- agent-hint
+covers: evaluate and find_optimal_thresholds
+source: ovos_markov_pipeline/calibration.py
+generated: no
+verify: python3 docs/check_examples.py
+see: configuration.md
+-->
 
-## evaluate()
-
-`evaluate(engine, eval_data)` runs a trained `MarkovIntentEngine` over a list
-of `(utterance, expected_intent)` pairs and reports metrics.
+This page shows how to measure the engine with your own labelled sentences and how to find a
+confidence threshold.
 
 ```python
 from ovos_markov_pipeline import MarkovIntentEngine
-from ovos_markov_pipeline.calibration import evaluate
+from ovos_markov_pipeline.calibration import evaluate, find_optimal_thresholds
 
-engine = MarkovIntentEngine(order=2)
-# ... add_intent(...) for each intent ...
+engine = MarkovIntentEngine(order=1, kneser_ney=False, backoff=False)
+engine.add_intent("weather:get", [
+    "what is the weather", "how is the weather",
+    "tell me the weather", "what is the forecast"])
+engine.add_intent("timer:set", [
+    "set a timer", "start a timer",
+    "set a countdown", "timer for five minutes"])
 engine.train()
 
 eval_data = [
-    ("what is the weather", "weather"),
-    ("set a timer", "timer"),
-    ("turn on the lights", "lights"),
+    ("what is the weather today", "weather:get"),
+    ("set a timer please", "timer:set"),
 ]
 
 metrics = evaluate(engine, eval_data)
-print(metrics["accuracy"], metrics["f1"])
-```
-
-The returned dict contains:
-
-| Key                         | Meaning                                              |
-| --------------------------- | ---------------------------------------------------- |
-| `accuracy`                  | Fraction of utterances classified correctly.         |
-| `precision`                 | Macro-averaged precision across intents.             |
-| `recall`                    | Macro-averaged recall across intents.                |
-| `f1`                        | Macro-averaged F1 score.                             |
-| `avg_confidence_correct`    | Mean confidence on correct predictions.              |
-| `avg_confidence_incorrect`  | Mean confidence on incorrect predictions.            |
-| `total`                     | Number of evaluation pairs.                          |
-| `correct`                   | Number classified correctly.                         |
-
-A healthy model has `avg_confidence_correct` well above
-`avg_confidence_incorrect`: that gap is what the confidence thresholds exploit.
-
-## find_optimal_thresholds()
-
-`find_optimal_thresholds(engine, eval_data, steps=20)` grid-searches confidence
-cutoffs and returns the one that maximizes F1:
-
-```python
-from ovos_markov_pipeline.calibration import find_optimal_thresholds
+print(metrics["total"])  # 2
 
 result = find_optimal_thresholds(engine, eval_data, steps=40)
 print(result["best_threshold"], result["best_f1"])
 ```
 
-The returned dict contains `best_threshold`, `best_f1`, `precision_at_best` and
-`recall_at_best`. `steps` controls the search resolution: `steps=20` tests
-thresholds `0.00, 0.05, ... 1.00`.
+## evaluate
 
-## Applying the result
+`evaluate(engine, eval_data)` takes a trained engine and a list of
+`(utterance, expected_intent)` pairs. It returns a dict.
 
-Use the search results to set `conf_high`, `conf_med` and `conf_low` in
-[configuration](configuration.md):
+| Key | Meaning |
+|---|---|
+| `accuracy` | Part of the utterances with the correct intent. |
+| `precision` | Mean precision over the intents. |
+| `recall` | Mean recall over the intents. |
+| `f1` | F1 score of the mean precision and the mean recall. |
+| `avg_confidence_correct` | Mean confidence of the correct answers. |
+| `avg_confidence_incorrect` | Mean confidence of the wrong answers. |
+| `total` | Number of pairs. |
+| `correct` | Number of correct answers. |
 
-- Set `conf_high` near a threshold with high precision (few false positives).
-- Set `conf_low` near a threshold with high recall (few missed matches).
-- Set `conf_med` between them.
+## find_optimal_thresholds
 
-Re-run `evaluate()` with the new thresholds in mind to confirm the trade-off
-matches what your skills need.
+`find_optimal_thresholds(engine, eval_data, steps=20)` tests `steps + 1` thresholds from 0 to 1
+and returns the one with the best F1 score.
+
+| Key | Meaning |
+|---|---|
+| `best_threshold` | The threshold. |
+| `best_f1` | F1 score at that threshold. |
+| `precision_at_best` | Precision at that threshold. |
+| `recall_at_best` | Recall at that threshold. |
+
+The function returns one threshold for the three stages, so choose `conf_high`, `conf_med` and
+`conf_low` yourself. It accepts a confidence equal to the threshold, but the pipeline needs a
+confidence above the threshold. Each pair needs an expected intent, so the function does not
+measure utterances that must match nothing.
 
 ---
-[← Entity extraction](entities.md) · [Home](index.md) · [Model caching →](caching.md)
+[← Domain pipeline](domain_engine.md) · [Home](index.md) · [Slot extraction →](entities.md)

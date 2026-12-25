@@ -73,8 +73,8 @@ print(engine.calc_intent("play some music"))     # ('media:play', 1.0)
   complete training. It matches nothing until the next registration or
   `mycroft.skills.train` message.
 - If `detach_intent` or `ovos.intent.deregister` removes the last intent of a domain, the
-  engine of that language matches nothing. It matches again after a training that follows a
-  registration in that domain, or after the removal of the skill.
+  engine of that language matches nothing. It matches again after two steps. First, you register
+  an intent in that domain or remove the skill. Then a training runs.
 - `detach_skill` removes the domain whose name is the `skill_id`. An intent name without that
   prefix stays in the engine.
 

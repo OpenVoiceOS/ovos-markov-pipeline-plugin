@@ -9,7 +9,8 @@ see: concepts.md, pipeline.md
 -->
 
 This page lists the causes of a match result that you do not expect. To see which intents the
-plugin has, send `intent.service.markov.manifest.get` on the bus.
+plugin received, send `intent.service.markov.manifest.get` on the bus. The list also holds
+intents in a language that has no engine, and those intents never match.
 
 ## Nothing matches
 
@@ -18,7 +19,8 @@ plugin has, send `intent.service.markov.manifest.get` on the bus.
   `instant_train: true`.
 - The plugin removed an intent, and no training came after that.
 - The utterance has fewer than `order` words, or more than `max_words` words.
-- The language code of the intent is not the code of `lang` or of a `secondary_langs` entry.
+- No `lang` or `secondary_langs` entry has the language code of the intent. The region can
+  differ: an `en-GB` intent can go to an `en-US` engine.
 - There are many intents and the confidence stays below the thresholds. See
   [Calibration](calibration.md).
 
@@ -26,7 +28,8 @@ plugin has, send `intent.service.markov.manifest.get` on the bus.
 
 - `kneser_ney` is `true`, the default. Set it to `false`
   ([issue #14](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/issues/14)).
-- The utterance has exactly `order` words, so all intents get the same confidence.
+- The utterance has exactly `order` words and `char_fallback` is `false`, so all intents get
+  the same confidence.
 - The samples have `order` words or fewer, so they add nothing to the chain of that order.
 - Two intents use almost the same words. Add samples that differ.
 
@@ -34,8 +37,8 @@ plugin has, send `intent.service.markov.manifest.get` on the bus.
 
 - One intent is registered, or a domain of the domain pipeline has one intent. That intent gets
   confidence 1.0.
-- The utterance holds only unknown words and there are three intents or fewer. Each then gets
-  a confidence above the default `conf_low`.
+- The utterance holds only unknown words and there are three intents or fewer. The best intent
+  then gets a confidence above the default `conf_low`.
 
 ## Other effects
 

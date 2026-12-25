@@ -119,7 +119,8 @@ training also prints one line for each chain.
 ## Limits
 
 - A match holds the utterance and the confidence. It holds no slot values.
-- An utterance needs more than `order` words for a score that depends on the words.
+- With `char_fallback: false`, an utterance needs more than `order` words for a score that
+  depends on the words.
 - Confidence compares the registered intents with each other. With one intent, each utterance
   that has at least `order` words gets confidence 1.0.
 - After the plugin removes an intent, it matches nothing until the next training.

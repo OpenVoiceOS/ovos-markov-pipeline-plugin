@@ -41,7 +41,7 @@ A match holds these values:
 |---|---|
 | `match_type` | The intent name. |
 | `skill_id` | The part of the intent name before the first `:`, or the full name. |
-| `utterance` | The first utterance of the list, also when a different one got the best score. |
+| `utterance` | The first utterance that step 2 keeps, also when a different one got the best score. |
 | `match_data` | `utterance` and `confidence`. |
 
 The plugin extracts no slot values. A skill that reads a slot from `message.data` finds none.

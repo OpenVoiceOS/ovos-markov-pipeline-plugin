@@ -1,16 +1,24 @@
 # Configuration
 
-All configuration lives under `intents.ovos-markov-pipeline-plugin` in
-`mycroft.conf`:
+<!-- agent-hint
+covers: the config block, the meaning of each key, how to choose values and stemming languages
+source: ovos_markov_pipeline/__init__.py
+generated: no
+verify: python3 docs/check_examples.py
+see: concepts.md, calibration.md
+-->
+
+This page helps you choose the values of `intents.ovos-markov-pipeline-plugin` in
+`mycroft.conf`. All keys are optional. This block holds the default values:
 
 ```json
 {
   "intents": {
     "ovos-markov-pipeline-plugin": {
       "order": 2,
+      "smoothing": 1e-5,
       "kneser_ney": true,
       "backoff": true,
-      "smoothing": 1e-5,
       "stem": false,
       "char_fallback": false,
       "char_fallback_threshold": 0.05,
@@ -25,74 +33,81 @@ All configuration lives under `intents.ovos-markov-pipeline-plugin` in
 }
 ```
 
-Every key is optional; the values above are the defaults.
+## Model keys
 
-## Model parameters
+| Key | Default | Meaning |
+|---|---|---|
+| `order` | `2` | Number of words of context. A value below 1 becomes 1. |
+| `smoothing` | `1e-5` | Count that the chain adds to each word after a known context. |
+| `kneser_ney` | `true` | Uses Kneser-Ney smoothing in place of the `smoothing` count. |
+| `backoff` | `true` | Trains chains with a shorter context for unknown contexts. |
 
-| Key          | Default | Meaning                                                                 |
-| ------------ | ------- | ----------------------------------------------------------------------- |
-| `order`      | `2`     | N-gram order of each Markov chain. Clamped to a minimum of 1.            |
-| `kneser_ney` | `true`  | Use Kneser-Ney smoothing instead of plain Laplace smoothing.            |
-| `backoff`    | `true`  | Interpolate with lower-order models when an n-gram is unseen.           |
-| `smoothing`  | `1e-5`  | Laplace smoothing alpha (the additive count for unseen n-grams).        |
+A larger `order` needs longer samples. A sample teaches the chain of that order only when it
+has more than `order` words. Use `order: 1` when your samples are short.
 
-`order` is the single most impactful setting: see [Tuning](tuning.md) for how
-to choose it. `kneser_ney` and `backoff` both help the model cope with words it
-did not see during training and are best left enabled.
+Set `kneser_ney` to `false`. With `true`, different intents can get the same score
+([issue #14](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/issues/14)).
 
-## Normalization
+## Thresholds
 
-| Key    | Default | Meaning                                                              |
-| ------ | ------- | -------------------------------------------------------------------- |
-| `stem` | `false` | Stem words before training and matching using the Snowball stemmer.  |
+| Key | Default | Meaning |
+|---|---|---|
+| `conf_high` | `0.75` | The `-high` stage accepts a confidence above this value. |
+| `conf_med` | `0.55` | The `-medium` stage accepts a confidence above this value. |
+| `conf_low` | `0.30` | The `-low` stage accepts a confidence above this value. |
 
-Stemming is available for 26 languages and requires the `stem` extra
-(`pip install ovos-markov-pipeline-plugin[stem]`). If the extra is missing or
-the language is unsupported, the plugin silently runs without stemming.
+Keep `conf_low <= conf_med <= conf_high`. If the order is different, the plugin writes a
+warning to the log. The confidence depends on the number of intents, so measure your own set
+with [Calibration](calibration.md).
 
-## Character-level fallback
+## Match and training keys
 
-| Key                       | Default | Meaning                                                          |
-| ------------------------- | ------- | ---------------------------------------------------------------- |
-| `char_fallback`           | `false` | Train parallel character n-gram models for tie-breaking.         |
-| `char_fallback_threshold` | `0.05`  | Trigger the blend when the top two word scores differ by less.   |
+| Key | Default | Meaning |
+|---|---|---|
+| `max_words` | `50` | The plugin skips utterances with more words. |
+| `instant_train` | `false` | Trains at each intent registration, from the first one. |
+| `online_learning` | `false` | After a match above `conf_high`, adds the utterance to the samples and trains. |
+| `char_fallback` | `false` | Trains character chains too. |
+| `char_fallback_threshold` | `0.05` | The engine uses the character chains when the two best confidences differ by less. |
 
-When enabled and the two best word-level confidences are within
-`char_fallback_threshold`, scores are recomputed as a 60% word + 40% character
-blend. This helps with short utterances and near-homophone intents at the cost
-of training a second set of models.
+The utterances that `online_learning` adds stay in memory only. A restart or another
+registration of the intent removes them. A wrong match above `conf_high` also becomes a sample.
 
-## Learning behaviour
+## Languages
 
-| Key               | Default | Meaning                                                            |
-| ----------------- | ------- | ------------------------------------------------------------------ |
-| `online_learning` | `false` | Feed matches above `conf_high` back into the model.                |
-| `instant_train`   | `false` | Retrain on every intent registration instead of deferring.         |
+| Key | Default | Meaning |
+|---|---|---|
+| `stem` | `false` | Stems samples and utterances with the Snowball stemmer. |
 
-With `instant_train` disabled, training is deferred until the first match
-request (or an explicit `mycroft.skills.train` bus message), which avoids
-retraining once per skill at boot. Enable it for short-lived processes such as
-tests.
+The plugin makes one engine for `lang` and for each entry of `secondary_langs` in
+`mycroft.conf`. It selects the engine with the same tag, or else the first engine whose tag
+starts with the same language code.
 
-## Confidence thresholds
+Matching works on words that spaces separate. Stemming is available for these languages:
 
-| Key         | Default | Pipeline tier  |
-| ----------- | ------- | -------------- |
-| `conf_high` | `0.75`  | `match_high`   |
-| `conf_med`  | `0.55`  | `match_medium` |
-| `conf_low`  | `0.30`  | `match_low`    |
+| Language | Stemming |
+|---|---|
+| pt-PT | yes |
+| pt-BR | yes |
+| es-CO | yes |
+| fr-FR | yes |
+| it-IT | yes |
+| de-DE | yes |
+| nl-NL | yes |
+| da-DK | yes |
+| kab | no |
+| hi-IN | yes |
+| bn-IN | no |
+| mwr | no |
 
-A match is returned at a tier only when the best confidence strictly exceeds
-that tier's threshold. The values must satisfy
-`conf_low <= conf_med <= conf_high`; the plugin logs a warning if they do not.
-Use [`find_optimal_thresholds()`](calibration.md) to derive good values from
-labelled data.
+The stemmer covers 26 language codes. This command prints all of them:
 
-## Limits
+```bash
+sed -n '/_LANGS = {/,/}/p' ovos_markov_pipeline/__init__.py
+```
 
-| Key         | Default | Meaning                                                       |
-| ----------- | ------- | ------------------------------------------------------------- |
-| `max_words` | `50`    | Utterances longer than this many words are skipped (ignored). |
+The stemmer needs the `stem` extra. Without the extra, or with a language that has no stemmer,
+the plugin runs without stemming and gives no error.
 
 ---
-[← Quickstart](quickstart.md) · [Home](index.md) · [Tuning →](tuning.md)
+[← How it matches](concepts.md) · [Home](index.md) · [Pipeline and bus messages →](pipeline.md)

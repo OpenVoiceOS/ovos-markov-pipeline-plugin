@@ -1,108 +1,58 @@
 # Benchmark
 
-`benchmark/compare.py` measures the Markov intent engine's accuracy and
-speed against the [nebulento](https://github.com/OpenVoiceOS/nebulento)
-benchmark dataset, and runs nebulento's strongest fuzzy strategy
-alongside as a same-machine baseline.
+<!-- agent-hint
+covers: how to run the comparison script and what it measures
+source: benchmark/compare.py, benchmark/dataset.py
+generated: no
+verify: python3 docs/check_examples.py
+see: calibration.md
+-->
 
-## Dataset
+This page shows how to measure the accuracy and the speed of the engine against the fuzzy
+matcher [nebulento](https://github.com/OpenVoiceOS/nebulento) on your machine. The script and
+its dataset follow the nebulento benchmark.
 
-`benchmark/dataset.py` is ported verbatim from nebulento:
+## Data
 
-```text
-Dataset : 268 cases  (244 match, 24 no-match)
-Intents : 22
-Note    : test utterances are natural human phrasing, NOT template fills.
-```
+`benchmark/dataset.py` holds 22 intents, 244 utterances that must match and 24 utterances
+that must match nothing. Most test utterances are natural phrases and not copies of the
+templates.
 
-22 intents across media, smart home, timers, alarms, weather, calendar,
-communication, navigation, reminders, shopping, and system control. The
-`test_match` utterances are deliberately *not* template fills: they use
-contractions, filler words, politeness markers, and word-order variation,
-as real STT output does. The 24 `NO_MATCH_UTTERANCES` are plausible but
-off-topic, several sharing words with real intents.
+## Run it
 
-## Metrics
-
-Each engine reports:
-
-- **Argmax recall**: how often the top-ranked intent is correct, with no
-  confidence threshold. This is the method ceiling.
-- **AUC**: ROC-AUC of the confidence separating correct argmax matches
-  from wrong / no-match cases. How well the confidence discriminates.
-- **F1 @0.5**: F1 with no-match gating at a fixed `0.5` threshold,
-  matching the nebulento benchmark methodology.
-- **F1 @best**: F1 at the F1-optimal threshold, swept per engine.
-
-The Markov engine's confidence is a softmax posterior over the per-intent
-perplexities, so it reflects how far the winning intent outscored the
-rest. nebulento's confidence is its fuzzy match ratio.
-
-## Results
-
-Single run, all engines on the same machine, same dataset:
-
-| Engine | Argmax recall | AUC | F1 @0.5 | F1 @best | best thr | Median lat |
-|---|---|---|---|---|---|---|
-| nebulento token-set-ratio | **53.7%** | 0.764 | **0.668** | **0.668** | 0.49 | 2.1 ms |
-| markov order=1 | 32.4% | **0.927** | 0.329 | 0.476 | 0.13 | **1.2 ms** |
-| markov order=2 (default) | 27.0% | 0.915 | 0.282 | 0.399 | 0.05 | **1.2 ms** |
-| markov order=2 char_fallback | 45.1% | 0.799 | 0.282 | 0.587 | 0.08 | 12.3 ms |
-
-## Interpreting the results
-
-**The Markov engine trails fuzzy matching on this dataset.** Best-case
-argmax recall is 45.1% (`char_fallback`) against nebulento's 53.7%. A
-per-intent Markov chain scores an utterance by n-gram perplexity, so it
-rewards utterances that share n-grams with the training templates.
-Natural-phrasing test utterances rarely share 2-grams with a terse
-template, which drives perplexity up. Fuzzy token-set matching handles
-paraphrase and word reordering better because it compares token sets, not
-token sequences.
-
-**The confidence discriminates well.** The softmax posterior gives the
-word-level configs an AUC around 0.92, higher than nebulento's 0.764, so the
-confidence reliably separates correct matches from wrong ones. A correct
-match lands around 0.6, a wrong one around 0.05.
-
-**The F1 ceiling is argmax recall.** F1 @best is ~0.48 (`order=1`) and
-~0.59 (`char_fallback`), against nebulento's 0.668. Confidence quality
-does not close that gap: the 55–73% of natural-phrasing utterances the
-n-gram chains do not rank correctly stay wrong regardless of threshold.
-To raise F1, raise argmax recall: more or broader training templates, or
-a different matcher.
-
-**Use a calibrated threshold, not a literal 0.5.** The F1-optimal
-threshold is 0.05–0.13, below 0.5. In production, calibrate with
-`calibration.find_optimal_thresholds()` (see [Calibration](calibration.md))
-and the pipeline's `conf_high` / `conf_med` / `conf_low` tiers.
-
-**`char_fallback` helps recall but costs latency.** It lifts argmax
-recall from 27.0% to 45.1% by blending a character-level model when the
-top two word-level scores are close, which helps against spelling and
-morphology variation. It raises median query latency from ~1 ms to
-~12 ms, though, and lowers AUC (0.92 → 0.80): the blend narrows the posterior
-margin between intents.
-
-**Higher n-gram order does not help here.** `order=1` beats `order=2` on
-argmax recall (32.4% vs 27.0%): with only a handful of short templates
-per intent, order-2 contexts are too sparse to generalise, and order-1
-also handles single-word utterances (`order=2` cannot score utterances
-shorter than two tokens).
-
-**Latency:** the plain Markov configs are the fastest engines measured
-(~1.2 ms median), ahead of nebulento's ~2.1 ms. `char_fallback` is the
-exception at ~12 ms.
-
-## How to run
+Run these commands at the root of a clone:
 
 ```bash
-pip install -e .[benchmark]   # installs nebulento for the baseline
-python benchmark/compare.py
+uv venv
+uv pip install --python .venv/bin/python --prerelease=allow -e ".[benchmark]"
+.venv/bin/python -m benchmark.compare
 ```
 
-The nebulento baseline is skipped automatically if nebulento is not
-installed. The Markov rows still run.
+The script prints the results and writes no file. Without nebulento, it runs only the Markov
+rows.
+
+## Rows
+
+| Row | Settings |
+|---|---|
+| nebulento token-set-ratio | Fuzzy matcher, for comparison. |
+| markov order=1 | `order=1`, `kneser_ney=True`, `backoff=True` |
+| markov order=2 (default) | `order=2`, `kneser_ney=True`, `backoff=True` |
+| markov order=2 char_fallback | `order=2`, `kneser_ney=True`, `backoff=True`, `char_fallback=True` |
+
+All Markov rows use Kneser-Ney smoothing, so
+[issue #14](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/issues/14) affects their
+results.
+
+## Measures
+
+| Measure | Meaning |
+|---|---|
+| Argmax recall | Part of the match cases whose first intent is correct, with no threshold. |
+| AUC | How well the confidence separates correct first answers from all other cases. |
+| F1 @0.5 | F1 score when a confidence below 0.5 counts as no match. |
+| F1 @best | The best F1 score over thresholds from 0.00 to 1.00. |
+| Latency | Time of one query: median, 95th percentile and maximum. |
 
 ---
-[← Model caching](caching.md) · [Home](index.md)
+[← Model files](caching.md) · [Home](index.md) · [Troubleshooting →](troubleshooting.md)

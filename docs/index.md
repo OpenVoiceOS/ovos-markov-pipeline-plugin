@@ -1,65 +1,35 @@
 # ovos-markov-pipeline-plugin documentation
 
-`ovos-markov-pipeline-plugin` is an OVOS intent pipeline plugin that classifies
-utterances with an ensemble of per-intent Markov chains, scored by perplexity.
+<!-- agent-hint
+covers: the flow of a match and the list of pages
+source: ovos_markov_pipeline/
+generated: no
+verify: python3 docs/check_examples.py
+see: ../README.md
+-->
 
-This documentation goes from zero to hero. If you have never heard of a Markov
-chain, start with [Concepts](concepts.md). If you just want it running, jump to
-the [Quickstart](quickstart.md).
+The plugin finds the intent whose example sentences have word sequences most like the utterance.
 
-## Reading order
-
-For users integrating the plugin into an OVOS install:
-
-1. [Concepts](concepts.md): the idea behind perplexity-based intent matching
-2. [Quickstart](quickstart.md): install and enable the pipeline
-3. [Configuration](configuration.md): every config key, with defaults
-4. [Tuning](tuning.md): get the best accuracy for your skill set
-5. [Troubleshooting](troubleshooting.md): when something does not match
-
-For developers building on or extending the plugin:
-
-1. [Pipeline integration](pipeline.md): the OPM entry point and bus protocol
-2. [Entity extraction](entities.md): HMM BIO slot tagging with `SlotExtractor`
-3. [Calibration](calibration.md): `evaluate()` and `find_optimal_thresholds()`
-4. [Model caching](caching.md): exporting trained models to ONNX
-5. [Benchmark](benchmark.md): accuracy and speed against the nebulento dataset
-
-## At a glance
-
-```text
-utterance
-  -> normalize (lowercase, strip punctuation, optional stem)
-  -> word tokenize
-  -> perplexity under each per-intent Markov chain
-  -> lowest perplexity wins
-  -> confidence = softmax over per-intent log-likelihoods
-  -> optional: char-level fallback blend when the top two are close
-  -> optional: HMM BIO slot extraction on the matched intent
+```mermaid
+flowchart LR
+    U[Utterance] --> N[Normalize and split into words]
+    N --> P[Perplexity under the chain of each intent]
+    P --> C[Confidence: softmax over all intents]
+    C --> T{Above the stage threshold?}
+    T -- yes --> M[Match]
+    T -- no --> X[No match]
 ```
 
-## Package layout
+For install, configuration and a first Python example, read the [README](../README.md).
 
-| Module             | Public API                                                                  |
-| ------------------ | --------------------------------------------------------------------------- |
-| `__init__.py`      | `MarkovPipeline`, `DomainMarkovPipeline` (OPM entry points), `MarkovIntentEngine` |
-| `domain_engine.py` | `DomainMarkovIntentEngine`: two-stage router → intent engine                |
-| `slots.py`         | `SlotExtractor`: HMM BIO entity extraction                                 |
-| `cache.py`         | `IntentCache`: ONNX disk cache for trained models                          |
-| `calibration.py`   | `evaluate()`, `find_optimal_thresholds()`                                   |
-
-## OPM entry points
-
-| Entry point | Class | Config key |
-|---|---|---|
-| `ovos-markov-pipeline-plugin` | `MarkovPipeline` | `intents.ovos-markov-pipeline-plugin` |
-| `ovos-markov-domain-pipeline-plugin` | `DomainMarkovPipeline` | `intents.ovos-markov-domain-pipeline-plugin` |
-
-See [Domain pipeline](domain_engine.md) for the domain-grouped variant.
-
-## Requirements
-
-- Python 3.10+
-- [`markovonnx`](https://pypi.org/project/markovonnx/): Markov chain models
-- `ovos-plugin-manager`, `ovos-bus-client`, `ovos-config`, `ovos-utils`
-- `snowballstemmer` (optional, for stemming): install the `stem` extra
+| Page | What you get there |
+|---|---|
+| [How it matches](concepts.md) | What a chain learns, how a score becomes a confidence, and what the scores cannot do. |
+| [Configuration](configuration.md) | How to choose values, and which languages have stemming. |
+| [Pipeline and bus messages](pipeline.md) | Entry points, match rules, training and bus messages. |
+| [Domain pipeline](domain_engine.md) | The variant that selects a skill first and then an intent. |
+| [Calibration](calibration.md) | How to measure accuracy and find a threshold with labelled data. |
+| [Slot extraction](entities.md) | The `SlotExtractor` class for your own code. |
+| [Model files](caching.md) | The `IntentCache` class, which saves a chain as an ONNX file. |
+| [Benchmark](benchmark.md) | How to compare the engine with a fuzzy matcher on your machine. |
+| [Troubleshooting](troubleshooting.md) | Causes of a missing or wrong match. |

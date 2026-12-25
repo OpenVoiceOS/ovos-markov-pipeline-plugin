@@ -1,74 +1,50 @@
 # Troubleshooting
 
-## Nothing matches at all
+<!-- agent-hint
+covers: causes of a missing, wrong or unwanted match
+source: ovos_markov_pipeline/__init__.py, ovos_markov_pipeline/domain_engine.py
+generated: no
+verify: python3 docs/check_examples.py
+see: concepts.md, pipeline.md
+-->
 
-- **Too few words.** An utterance must have at least `order` words to be
-  scored. With `order: 2`, single-word utterances are never matched. Lower
-  `order` to `1` if your intents include one-word phrases.
-- **Not trained yet.** With `instant_train: false`, engines train lazily on the
-  first match request. If you are driving the engine directly, call `train()`
-  before `calc_intents()`.
-- **No intents registered.** Confirm skills loaded and emitted
-  `padatious:register_intent`. Query `intent.service.markov.manifest.get` to
-  see the registered intent list.
+This page lists the causes of a match result that you do not expect. To see which intents the
+plugin has, send `intent.service.markov.manifest.get` on the bus.
 
-## Wrong intent matched
+## Nothing matches
 
-- **Order too low or too high.** Order 1 can confuse intents that differ only
-  in word order; a high order with few samples overfits. See [Tuning](tuning.md).
-- **Overlapping vocabulary.** If two intents share most of their words, add
-  more distinctive samples, or enable `char_fallback` for close calls.
-- **Thresholds off.** Run [`find_optimal_thresholds()`](calibration.md) on
-  labelled data and reset the `conf_*` values.
+- The stage IDs are not in `intents.pipeline`.
+- The plugin did not train. It trains on `mycroft.skills.train`, or at each registration with
+  `instant_train: true`.
+- The plugin removed an intent, and no training came after that.
+- The utterance has fewer than `order` words, or more than `max_words` words.
+- The language code of the intent is not the code of `lang` or of a `secondary_langs` entry.
+- There are many intents and the confidence stays below the thresholds. See
+  [Calibration](calibration.md).
 
-## Everything matches at low confidence
+## The wrong intent matches
 
-With only one or two intents registered there are no competing models, so even
-unrelated utterances score above `conf_low`. This is expected. Confidence
-becomes discriminative once several intents compete; until then, rely on the
-high tier.
+- `kneser_ney` is `true`, the default. Set it to `false`
+  ([issue #14](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/issues/14)).
+- The utterance has exactly `order` words, so all intents get the same confidence.
+- The samples have `order` words or fewer, so they add nothing to the chain of that order.
+- Two intents use almost the same words. Add samples that differ.
 
-## Non-English matching is weak
+## Unrelated utterances match
 
-Install the stemming extra (`pip install ovos-markov-pipeline-plugin[stem]`)
-and set `stem: true`. Stemming normalizes word forms and is available for 26
-languages. An unsupported language silently runs without stemming.
+- One intent is registered, or a domain of the domain pipeline has one intent. That intent gets
+  confidence 1.0.
+- The utterance holds only unknown words and there are three intents or fewer. Each then gets
+  a confidence above the default `conf_low`.
 
-## Threshold-ordering warning in the log
+## Other effects
 
-The plugin logs a warning when `conf_low <= conf_med <= conf_high` does not
-hold. Fix the ordering in `mycroft.conf`.
-
-## FAQ
-
-**What is this plugin?** An OVOS pipeline plugin that classifies intents by
-training one Markov chain per intent and picking the model with the lowest
-perplexity. See [Concepts](concepts.md).
-
-**How does confidence scoring work?** Confidence is a softmax over every
-intent's log-likelihood (`-log(perplexity)`), so the scores sum to 1 and
-reflect how far the winning intent outscored the rest. Tune the thresholds
-with [`find_optimal_thresholds()`](calibration.md).
-
-**What order should I use?** Order 1 for small training sets (5-20 examples per
-intent), order 2 for 20 or more. See [Tuning](tuning.md).
-
-**Does stemming help?** Yes for varied word forms and morphologically rich
-languages. Set `stem: true` and install the `stem` extra.
-
-**What is the character-level fallback?** When `char_fallback` is enabled and
-the top two word scores are within `char_fallback_threshold`, a 60/40
-word/character blend breaks the tie using spelling cues.
-
-**What is online learning?** When `online_learning` is enabled, matches above
-`conf_high` are appended to that intent's samples and the model retrains, so it
-adapts to real phrasings.
-
-**Does it support entities/slots?** Yes: `SlotExtractor` uses an HMM with BIO
-tagging. See [Entity extraction](entities.md).
-
-**Can I cache models to disk?** Yes: `IntentCache` exports trained models to
-ONNX plus a vocabulary JSON for instant reload. See [Model caching](caching.md).
+| What you see | Cause |
+|---|---|
+| An intent is disabled for all satellites and sessions. | [Issue #20](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/issues/20) |
+| A skill gets no slot value. | The plugin extracts no slot values. |
+| Stemming has no effect. | The `stem` extra is absent, or the language has no stemmer. |
+| The log says `Confidence thresholds not ordered`. | `conf_low <= conf_med <= conf_high` is false. |
 
 ---
-[← Tuning](tuning.md) · [Home](index.md)
+[← Benchmark](benchmark.md) · [Home](index.md)

@@ -1,110 +1,87 @@
-# Concepts
+# How it matches
 
-This page explains *how* the plugin decides which intent an utterance belongs
-to. No prior knowledge is assumed.
+<!-- agent-hint
+covers: text normalization, training of the chains, perplexity, confidence and the limits of the scores
+source: ovos_markov_pipeline/__init__.py, ovos_markov_pipeline/_bracket_expansion.py
+generated: no
+verify: python3 docs/check_examples.py
+see: configuration.md, pipeline.md
+-->
 
-## The problem: intent classification
+This page tells you why the plugin selects one intent and not another. The
+[README example](../README.md#example) shows the engine at work.
 
-A skill registers an intent with a handful of example sentences:
+## Samples
 
-```text
-weather.intent
-  what is the weather
-  what's the forecast
-  tell me the weather
-  is it going to rain
-```
+An intent has a list of sample sentences. A sample can use the OVOS template syntax. The engine
+expands each template before the training:
 
-When a user says "what is the weather today", the pipeline must decide which
-registered intent that sentence belongs to. That is a text classification
-problem.
+| Template | Samples |
+|---|---|
+| `(hi\|hello) friend` | `hi friend`, `hello friend` |
+| `hello [there] friend` | `hello friend`, `hello there friend` |
 
-## What a Markov chain is
+A `{slot}` stays in the sample as a literal word. An utterance does not contain that word.
 
-A Markov chain is a simple statistical model of sequences. Given the words seen
-so far, it estimates the probability of the next word. An *order-2* chain looks
-at the previous two words; an *order-1* chain looks at the previous one word.
+## Text normalization
 
-Training a chain on the `weather.intent` samples above teaches it that, in this
-intent, "the" is very likely to be followed by "weather" or "forecast", and
-"is" is often followed by "it". The chain has learned the *word order* typical
-of that intent.
+The engine changes samples and utterances in the same way:
 
-## Perplexity: how surprised is the model?
+1. It changes the text to lower case and removes spaces at both ends.
+2. It collapses each run of spaces into one space.
+3. It removes ASCII punctuation from the end of the text.
+4. It stems each word, when stemming is on.
+5. It splits the text into words.
 
-**Perplexity** measures how surprised a trained model is by a new sentence. A
-low perplexity means "this sentence looks like my training data"; a high
-perplexity means "this is unexpected".
+## Chains
 
-The plugin trains one Markov chain per intent. To classify a new utterance it
-computes the utterance's perplexity under *every* chain and picks the intent
-whose chain is least surprised:
+Each intent has one `MarkovChain` from [`markovonnx`](https://pypi.org/project/markovonnx/).
+All chains of one engine share one vocabulary. A chain counts which word comes after each
+group of `order` words in the samples of its intent. The chain adds no start mark and no end
+mark, so a sample of `order` words or fewer adds no count to that chain. With `order: 2`, the
+sample `play {song}` adds no two-word context. With `backoff: true`, the chains with a
+shorter context can learn from it.
 
-```text
-utterance: "what is the weather today"
+To score an utterance, the chain gives a probability to each word after the first `order` words:
 
-  weather.intent  chain -> perplexity 12.4   <- lowest, winner
-  timer.intent    chain -> perplexity 89.1
-  lights.intent   chain -> perplexity 140.7
-```
+- After a known context, the probability comes from the counts and the smoothing.
+- After an unknown context, with `backoff: true`, the chain tries a shorter context.
+- If no context is known, each word of the vocabulary has the same probability.
 
-This is an *ensemble of generative models used as a discriminative classifier*:
-each model only ever learns its own intent, and classification is a comparison
-across models.
+Perplexity is the exponential of the mean negative log probability. A low value means that the
+utterance looks like the samples.
 
-## From perplexity to confidence
+## Confidence
 
-OVOS pipelines work in confidence scores between 0 and 1, not perplexity. The
-plugin maps one to the other with a softmax over every intent's
-log-likelihood:
+The engine turns the perplexity `p` of each intent into a confidence:
 
 ```text
-log_likelihood(intent) = -log(perplexity(intent))
-confidence(intent)     = softmax(temperature * log_likelihood)[intent]
+confidence(intent) = p(intent)^-3 / sum of p^-3 over all intents
 ```
 
-The confidences sum to 1 across intents, so each one reflects how far that
-intent outscored the rest, not just its own perplexity. A decisive winner
-approaches 1.0; a close call spreads the mass out. See
-[Calibration](calibration.md) for measuring whether the thresholds derived
-from it suit your data.
+This is a softmax over `-log(p)` with a temperature factor of 3. The confidences of all
+intents sum to 1.
 
-## Confidence tiers
+## Character-level score
 
-OVOS runs pipeline plugins in three passes: `match_high`, `match_medium`,
-`match_low`. The plugin exposes the same scoring at three thresholds
-(`conf_high`, `conf_med`, `conf_low`). A match is only returned when the best
-confidence exceeds the threshold for that tier, so a high-confidence intent is
-matched before any lower-confidence pipeline plugin gets a turn.
+With `char_fallback: true`, each intent also has a chain over characters, with an order of 3.
+The engine uses it when the two best confidences differ by less than
+`char_fallback_threshold`. The result is 60% of the word confidence plus 40% of the character
+confidence.
 
-## Optional refinements
+## What the scores cannot do
 
-The core word-order model is supplemented by a few opt-in features:
+These statements are for `char_fallback: false`.
 
-- **Stemming** normalizes word forms ("running" -> "run") so small sample sets
-  generalize better. See [Tuning](tuning.md).
-- **Character-level fallback** trains a parallel set of character n-gram models.
-  When the two best word-level scores are nearly tied, a 60/40 word/char blend
-  breaks the tie using sub-word spelling cues.
-- **Online learning** feeds high-confidence matches back into the model so it
-  adapts to how a user actually phrases things.
-- **Entity extraction** uses a Hidden Markov Model with BIO tagging to pull
-  slot values out of the matched utterance. See [Entity extraction](entities.md).
-
-## Where Markov matching fits
-
-Compared to other OVOS intent matchers:
-
-- **Adapt / padacioso** match keywords and patterns; they need no training but
-  cannot generalize beyond what is written.
-- **padatious / linha-fina** train a neural network / SVM classifier; accurate,
-  but heavier to train.
-- **Markov** trains a per-intent language model in milliseconds with no GPU and
-  degrades gracefully with very few samples.
-
-It is a strong lightweight baseline and a useful comparison point. For large,
-overlapping skill sets a discriminative classifier will usually edge it out on
-accuracy.
+- An utterance with fewer than `order` words gets no score.
+- An utterance with exactly `order` words has no word to predict. Each intent then gets the
+  same confidence, and the first registered intent comes first.
+- An utterance that holds only unknown words also gives each intent the same confidence.
+- With one intent, the confidence is 1.0 for each utterance that has at least `order` words.
+- With many intents, a close result divides the confidence, so a correct intent can stay below
+  a threshold.
+- With `kneser_ney: true`, different intents can get the same score
+  ([issue #14](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/issues/14)).
 
 ---
-[Home](index.md) · [Quickstart →](quickstart.md)
+[Home](index.md) · [Configuration →](configuration.md)

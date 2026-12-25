@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.3a2](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/tree/0.5.3a2) (2026-12-25)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/compare/0.5.3a1...0.5.3a2)
+
+**Merged pull requests:**
+
+- docs: rewrite the README and add a docs folder [\#22](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/pull/22) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.5.3a1](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/tree/0.5.3a1) (2026-12-07)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovos-markov-pipeline-plugin/compare/0.5.2a3...0.5.3a1)
